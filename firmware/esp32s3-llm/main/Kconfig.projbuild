@@ -1,0 +1,23 @@
+menu "LLM display link"
+
+    config LLM_LINK_TX_GPIO
+        int "UART TX GPIO (story text to the CYD)"
+        default 17
+        help
+            Connect to IO35 on the CYD's P3 connector.
+
+    config LLM_LINK_RX_GPIO
+        int "UART RX GPIO (commands from the CYD touchscreen)"
+        default 18
+        help
+            Connect to IO22 on the CYD's P3 connector.
+
+    config LLM_LINK_BAUD
+        int "Link baud rate"
+        default 115200
+
+    config LLM_STORY_PAUSE_MS
+        int "Pause between auto stories (ms)"
+        default 8000
+
+endmenu

@@ -21,3 +21,10 @@ fp-info-cache
 .copperpilot/fab/*/state.json
 .copperpilot/references/*/source/
 .copperpilot/validate/
+
+# ESP-IDF firmware build output (firmware/*)
+firmware/*/build/
+firmware/*/managed_components/
+firmware/*/sdkconfig.old
+# the CYD project's sdkconfig is generated from sdkconfig.defaults
+firmware/cyd-display/sdkconfig

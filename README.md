@@ -4,6 +4,28 @@ A compact, 4-layer, breadboard-friendly (`27.00 × 56.20 mm`, `0.9"` / `22.86 mm
 
 ---
 
+## Firmware: TinyLlama Story Writer + Touchscreen
+
+The [`firmware/`](./firmware) folder holds ready-to-build ESP-IDF projects that run a **260K-parameter Llama-2 model (`llama2.c` / `stories260K`) on this board's dual cores and 2 MB in-package PSRAM**, streaming each story live to an **ESP32-2432S032C 3.2" touchscreen** ("Cheap Yellow Display"). The touchscreen has controls for creativity, story length, new stories, and typed story prompts.
+
+| Board signal | Header pin | CYD `P3` | Purpose |
+|---|---|---|---|
+| `GPIO17` (`U1TXD`) | `J2`-9 | `IO35` | story text → display |
+| `GPIO18` (`U1RXD`) | `J2`-10 | `IO22` | touch commands → board |
+| `GND` | `J2`-20 | `GND` | common ground |
+
+```bash
+. ~/esp/esp-idf-v5.5.6/export.sh                     # ESP-IDF v5.5
+cd firmware/cyd-display && idf.py set-target esp32 && idf.py build && idf.py -p <CYD_PORT> flash
+cd ../esp32s3-llm && idf.py build && idf.py -p <S3_PORT> flash monitor
+```
+
+**Status:** working on hardware at **18.8 tok/s** (tested with ESP-IDF v5.5.6).
+
+Full setup, wiring, protocol, configuration and troubleshooting: **[`firmware/README.md`](./firmware/README.md)**.
+
+---
+
 ## Visual Overview
 
 | Isometric 3D Render | Top Copper & Assembly Render | Bottom Silkscreen & Plane Render |
@@ -170,6 +192,11 @@ The full machine-readable BOM CSVs are provided at [`ESP32S3FH4R2-BOM.csv`](./ES
 - [`fab/ESP32S3FH4R2-gerbers-with-drill-maps.zip`](./fab/ESP32S3FH4R2-gerbers-with-drill-maps.zip) — Complete Gerber + Excellon archive bundled with Gerber X2 and PDF drill maps (`fab/gerbers/`).
 - [`ESP32S3FH4R2-BOM.csv`](./ESP32S3FH4R2-BOM.csv) & [`fab/ESP32S3FH4R2-bom-populated-only.csv`](./fab/ESP32S3FH4R2-bom-populated-only.csv) — Turnkey PCBA Bill of Materials CSVs.
 - [`ESP32S3FH4R2-CPL-XY.csv`](./ESP32S3FH4R2-CPL-XY.csv) & [`fab/ESP32S3FH4R2-cpl-populated-only.csv`](./fab/ESP32S3FH4R2-cpl-populated-only.csv) — Pick-and-Place XY Centroid CSVs.
+
+### Firmware (`firmware/`)
+- [`firmware/README.md`](./firmware/README.md) — Build, flash, wiring and usage guide for the TinyLlama + touchscreen firmware.
+- [`firmware/esp32s3-llm/`](./firmware/esp32s3-llm) — ESP-IDF project for this board: dual-core `llama2.c` inference (`stories260K`) with a UART link to the display.
+- [`firmware/cyd-display/`](./firmware/cyd-display) — ESP-IDF project for the ESP32-2432S032C touchscreen: live story view, settings, and prompt keyboard.
 
 ### Engineering Notes, Validation Reports & Provenance (`.copperpilot/`)
 - **Consolidated DFM & Validation Report:** [`.copperpilot/notes/final-dfm-validation-report.md`](./.copperpilot/notes/final-dfm-validation-report.md)
