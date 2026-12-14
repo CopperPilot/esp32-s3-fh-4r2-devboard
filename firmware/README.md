@@ -7,6 +7,8 @@ This folder contains two ESP-IDF projects that turn the ESP32-S3FH4R2 dev board 
 | [`esp32s3-llm/`](./esp32s3-llm) | **ESP32-S3FH4R2** (this repo's board, or any ESP32-S3 with ≥ 2 MB PSRAM) | Runs a 260K-parameter Llama-2-style model ([`llama2.c`](https://github.com/karpathy/llama2.c), `stories260K`) on both CPU cores, streams the generated story over UART and takes commands back. |
 | [`cyd-display/`](./cyd-display) | **ESP32-2432S032C** ("Cheap Yellow Display", 3.2" 320×240 ST7789 + GT911 capacitive touch) | Shows the story live (word-wrapped and scrolling) and gives you touch controls: **Settings**, **New** and **Prompt** with an on-screen keyboard. |
 
+> **Status: working on hardware.** Tested end-to-end on the ESP32-S3FH4R2 board + ESP32-2432S032C with ESP-IDF v5.5.6 (macOS): stories generate on the S3 and stream to the touchscreen.
+
 The S3 project is based on [DaveBben/esp32-llm](https://github.com/DaveBben/esp32-llm), with several fixes that it needs to run on current ESP-IDF releases (see [Fixes compared with upstream](#fixes-compared-with-upstream)).
 
 ![CYD screens: story, settings and prompt keyboard (UI mockup)](./docs/cyd-ui-mockup.png)
