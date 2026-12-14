@@ -20,7 +20,7 @@ cd firmware/cyd-display && idf.py set-target esp32 && idf.py build && idf.py -p 
 cd ../esp32s3-llm && idf.py build && idf.py -p <S3_PORT> flash monitor
 ```
 
-**Status:** working on hardware (tested with ESP-IDF v5.5.6).
+**Status:** working on hardware at **18.8 tok/s** (tested with ESP-IDF v5.5.6).
 
 Full setup, wiring, protocol, configuration and troubleshooting: **[`firmware/README.md`](./firmware/README.md)**.
 

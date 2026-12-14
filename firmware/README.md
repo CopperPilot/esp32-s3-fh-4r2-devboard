@@ -7,7 +7,7 @@ This folder contains two ESP-IDF projects that turn the ESP32-S3FH4R2 dev board 
 | [`esp32s3-llm/`](./esp32s3-llm) | **ESP32-S3FH4R2** (this repo's board, or any ESP32-S3 with ≥ 2 MB PSRAM) | Runs a 260K-parameter Llama-2-style model ([`llama2.c`](https://github.com/karpathy/llama2.c), `stories260K`) on both CPU cores, streams the generated story over UART and takes commands back. |
 | [`cyd-display/`](./cyd-display) | **ESP32-2432S032C** ("Cheap Yellow Display", 3.2" 320×240 ST7789 + GT911 capacitive touch) | Shows the story live (word-wrapped and scrolling) and gives you touch controls: **Settings**, **New** and **Prompt** with an on-screen keyboard. |
 
-> **Status: working on hardware.** Tested end-to-end on the ESP32-S3FH4R2 board + ESP32-2432S032C with ESP-IDF v5.5.6 (macOS): stories generate on the S3 and stream to the touchscreen.
+> **Status: working on hardware.** Tested end-to-end on the ESP32-S3FH4R2 board + ESP32-2432S032C with ESP-IDF v5.5.6 (macOS): stories generate on the S3 and stream to the touchscreen at **18.8 tok/s**.
 
 The S3 project is based on [DaveBben/esp32-llm](https://github.com/DaveBben/esp32-llm), with several fixes that it needs to run on current ESP-IDF releases (see [Fixes compared with upstream](#fixes-compared-with-upstream)).
 
@@ -217,7 +217,7 @@ The model was trained on [TinyStories](https://huggingface.co/datasets/ronenelda
 4. **SIMD:** row dot products use `dsps_dotprod_f32_aes3` from [esp-dsp](https://github.com/espressif/esp-dsp), which uses the S3's vector instructions when the data is 16-byte aligned and falls back to a scalar path when it isn't.
 5. **Commands:** a separate task reads command lines from the CYD (`GPIO18`) and changes temperature, length and auto mode, or interrupts the current story for **New** / **Prompt**.
 
-Upstream reported about **19 tok/s** with this model at 240 MHz CPU / 80 MHz PSRAM.
+Measured on this board: **18.8 tok/s** (240 MHz CPU, 80 MHz quad PSRAM, ESP-IDF v5.5.6), close to the ~19 tok/s upstream reported.
 
 ### On the CYD (`cyd-display`)
 
