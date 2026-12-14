@@ -124,7 +124,7 @@ security:
   compliance: "SOC 2, GDPR, CCPA and ISO 27001 are in progress"
 
 company:
-  founded: 2025              # confirmed: press says October 2025, blog posts date to early 2025
+  founded: 2026              # confirmed by founder
   offices: "Houston, Texas and Bengaluru, India"
   team: "a small team that ships every week"
   funding: "raised $390K in a pre-seed round led by Neon Fund"
@@ -136,8 +136,8 @@ company:
 founders:
   list: "Aditya NG, Anish Harsha and Mohit Bagur"
   aditya: "Aditya NG, CEO, leads technology and AI; a published ML researcher who built self-driving cars, working on autonomous vehicles at Purdue University and Minus Zero"
-  anish: "Anish Harsha, COO, leads product and experience"
-  mohit: "Mohit Bagur leads customers and brand; a serial entrepreneur with past work in AI, photonics and quantum optics"
+  anish: "Anish Harsha, co-founder and COO since April 2026, leads product and experience; a PES University alum based in Bengaluru, previously a product manager at 4Good.AI and Banavo.AI and a program manager at The Innovation Story"
+  mohit: "Mohit Bagur, co-founder and Chief Business Officer, leads customers and brand; an EEE graduate of PES University based in Bengaluru, he co-founded Crezam, where he built its GenAI assessment platform, and was COO of Bluechink Technologies, delivering enterprise AI work for clients like Wipro, Dell and HPE; a serial entrepreneur with past work in AI, photonics and quantum optics"
 
 customers:
   list: "Bosch, BD, Eight Sleep, Hubble Network, Bolt.Earth, Vast, Dexory, Luxonis, Tractian, Wingtra, Monumental, Hayden AI, Fraunhofer and the University of Michigan"
@@ -158,7 +158,7 @@ awards:
   vibecon: "Top 20 at Emergent VibeCon Bengaluru"
   nvidia: "a member of NVIDIA Inception"
   events: "hosts live build events like Hardware Halloween in Bengaluru"
-  social_proof: "build posts passed 3.9 million impressions"
+  social_proof: "build posts passed 5 million impressions"
 
 contact:
   support: support@copperpilot.ai

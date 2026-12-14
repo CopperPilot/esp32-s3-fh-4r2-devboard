@@ -142,6 +142,9 @@ QUESTION_STYLES = [
 
 def question_prompt(cat: dict, intent: dict, style: tuple[str, str], n: int, examples: list[str]) -> str:
     ex = "\n".join(f"- {e}" for e in examples[:8])
+    sib = [i["description"] for i in cat["intents"] if i["id"] != intent["id"]]
+    avoid = ("\nOther intents are handled separately, so do NOT write messages about:\n"
+             + "\n".join(f"- {d}" for d in sib) + "\n") if sib else ""
     return f"""You are helping build training data for a tiny chatbot that answers questions about CopperPilot,
 an AI hardware engineer (AI agent for PCB / electronics design). Users type on a small touchscreen.
 
@@ -150,7 +153,7 @@ Specific user intent: {intent['description']}
 
 Example user messages for this intent:
 {ex}
-
+{avoid}
 Write {n} NEW, DIFFERENT user messages with exactly this intent.
 Style: {style[1]}.
 Rules: every message must be answerable by the intent above (do not drift to other topics);
@@ -329,7 +332,9 @@ def main():
     ap.add_argument("--claude-model", default="haiku")
     ap.add_argument("--workers-per-host", type=int, default=4)
     ap.add_argument("--questions-per-intent", type=int, default=120)
-    ap.add_argument("--answers-per-intent", type=int, default=12)
+    ap.add_argument("--answers-per-intent", type=int, default=0,
+                    help="LLM answer rewordings per intent; 0 = keep only the hand-written answers (recommended: "
+                         "small generators garble facts when rewording)")
     ap.add_argument("--batch", type=int, default=20, help="items requested per LLM call")
     ap.add_argument("--max-rounds", type=int, default=20)
     ap.add_argument("--scale", type=float, default=1.0, help="multiply per-intent targets")
