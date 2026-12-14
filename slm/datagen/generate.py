@@ -137,6 +137,9 @@ QUESTION_STYLES = [
     ("natural", "normal short questions a curious person would ask, 4-10 words, proper grammar"),
     ("persona", "questions phrased from a specific viewpoint (a student, an enterprise hardware lead, a startup founder, a software developer, an investor), 4-12 words"),
     ("indirect", "indirect or roundabout phrasings that do not reuse the obvious keywords, 3-10 words, still clearly asking the same thing"),
+    ("keyword", "a keyword plus one or two modifier words, like a search query, 2-3 words, e.g. 'cli install', 'pricing info', 'founder names'"),
+    ("yesno", "short yes/no or can/do/is questions, 3-7 words, e.g. 'do you have a cli', 'is there a free plan', 'can it route boards'"),
+    ("spoken", "casual spoken-style requests, 4-9 words, e.g. 'hey can you tell me about pricing', 'i wanna know who made this'"),
 ]
 
 
@@ -267,7 +270,7 @@ def facts_for(intent: dict, facts: dict) -> str:
 # main generation
 # --------------------------------------------------------------------------
 
-def gen_intent(backend, host_cycle, cat, intent, facts, rules, args, lock):
+def gen_intent(backend, host_cycle, cat, intent, facts, rules, args, lock, existing=None):
     rng = random.Random(hash(intent["id"]) & 0xFFFFFFFF)
     facts_text = facts_for(intent, facts)
     n_q_target = int(intent.get("n_questions", cat.get("n_questions", args.questions_per_intent)) * args.scale)
@@ -275,10 +278,13 @@ def gen_intent(backend, host_cycle, cat, intent, facts, rules, args, lock):
     seeds = intent["questions"]
 
     questions = {q_key(s): {"q": s, "src": "seed"} for s in seeds}
+    for q in (existing or {}).get("questions", []):      # top-up mode: keep what a previous run produced
+        if q["src"] != "seed":
+            questions.setdefault(q_key(q["q"]), q)
     q_rejects = []
     rounds = 0
     while len(questions) < n_q_target and rounds < args.max_rounds:
-        style = QUESTION_STYLES[rounds % len(QUESTION_STYLES)]
+        style = QUESTION_STYLES[(rounds + len(questions)) % len(QUESTION_STYLES)]
         with lock:
             host = next(host_cycle)
         examples = rng.sample(seeds, min(len(seeds), 6)) + rng.sample(
@@ -340,6 +346,7 @@ def main():
     ap.add_argument("--scale", type=float, default=1.0, help="multiply per-intent targets")
     ap.add_argument("--only", default="", help="comma-separated category ids to (re)generate")
     ap.add_argument("--force", action="store_true", help="regenerate finished intents")
+    ap.add_argument("--top-up", action="store_true", help="keep existing questions and generate up to the new target")
     args = ap.parse_args()
 
     cats = yaml.safe_load(open(args.categories))
@@ -362,17 +369,20 @@ def main():
             continue
         for intent in cat["intents"]:
             path = out / "intents" / f"{cat['id']}__{intent['id']}.json"
+            existing = None
             if path.exists() and not args.force:
-                continue
-            jobs.append((cat, intent, path))
+                if not args.top_up:
+                    continue
+                existing = json.loads(path.read_text())
+            jobs.append((cat, intent, path, existing))
     print(f"{len(jobs)} intents to generate with {args.backend} "
           f"({args.ollama_model if args.backend == 'ollama' else args.claude_model})")
 
     t0 = time.time()
     n_workers = len(set(backend.hosts)) * args.workers_per_host if args.backend == "ollama" else len(backend.hosts)
     with cf.ThreadPoolExecutor(n_workers) as ex:
-        futs = {ex.submit(gen_intent, backend, host_cycle, c, i, facts, rules, args, lock): (c, i, p)
-                for c, i, p in jobs}
+        futs = {ex.submit(gen_intent, backend, host_cycle, c, i, facts, rules, args, lock, e): (c, i, p)
+                for c, i, p, e in jobs}
         for k, fut in enumerate(cf.as_completed(futs), 1):
             c, i, p = futs[fut]
             res = fut.result()

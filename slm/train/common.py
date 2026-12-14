@@ -81,8 +81,26 @@ KEY_NEIGHBORS = {"a": "sq", "e": "wr", "i": "uo", "o": "ip", "s": "ad", "t": "ry
                  "l": "k", "c": "xv", "p": "o", "m": "n", "u": "yi", "d": "sf", "h": "gj", "g": "fh"}
 
 
+CARRIERS = ["{}", "{}?", "{} pls", "{} please", "tell me about {}", "what about {}", "{} info", "info on {}",
+            "hey {}", "hi {}", "ok {}", "so {}", "and {}", "copperpilot {}", "{} copperpilot", "i want to know {}",
+            "quick question {}", "can you tell me {}", "tell me {}", "um {}"]
+
+
 def augment(q: str, rng: random.Random) -> str:
-    """Cheap touchscreen-style noise so the model is robust to casing, punctuation and typos."""
+    """Cheap touchscreen-style noise so the model is robust to casing, punctuation, typos,
+    filler words and word order. Intent recognition on short queries is mostly keyword
+    spotting, so we also drop / swap words and wrap queries in carrier phrases."""
+    words = q.split()
+    r = rng.random()
+    if len(words) >= 4 and r < 0.10:                       # drop one word
+        del words[rng.randrange(len(words))]
+        q = " ".join(words)
+    elif len(words) >= 3 and r < 0.16:                     # swap two neighbouring words
+        i = rng.randrange(len(words) - 1)
+        words[i], words[i + 1] = words[i + 1], words[i]
+        q = " ".join(words)
+    if rng.random() < 0.15 and len(q) < 50:                # carrier phrase
+        q = rng.choice(CARRIERS).format(q.rstrip("?.! ") if rng.random() < 0.7 else q)
     r = rng.random()
     if r < 0.45:
         q = q.lower()
@@ -146,6 +164,15 @@ class Data:
         self.q = {k: [] for k in self.keys}
         for (k, _), e in zip(flat, enc):
             self.q[k].append(e)
+        # questions reserved for RL (never in the supervised loss)
+        self.rl = {k: [list(tk.encode(q)) for q in v.get("rl_q", [])] for k, v in self.intents.items()}
+
+    def sample_rl(self, p_rl: float = 0.7):
+        """Question for an RL rollout: mostly from the reserved RL pool, sometimes a training question."""
+        key = self.rng.choices(self.keys, self.weights)[0]
+        if self.rl.get(key) and self.rng.random() < p_rl:
+            return key, self.rng.choice(self.rl[key])
+        return key, self.rng.choice(self.rng.choice(self.q[key]))
 
     def encode_pair(self, q: str, a: str):
         qt = list(self.tk.encode(q))                       # [BOS, dummy-prefix-merged question...]
@@ -185,7 +212,7 @@ def weighted_loss(model, X, Y, W):
 # ------------------------------------------------------------------ generation
 @torch.no_grad()
 def generate(model, tk: CTokenizer, questions: list[str], temperature=0.0, top_p=0.9,
-             max_new=120, device="cpu", seed=None, return_logp=False):
+             max_new=120, device="cpu", seed=None, prompts=None):
     """Batched port of firmware generate(): prompt tokens are forced, then tokens are
     sampled (argmax at temperature 0, else temperature + nucleus top-p) until BOS."""
     model.eval()
@@ -193,7 +220,8 @@ def generate(model, tk: CTokenizer, questions: list[str], temperature=0.0, top_p
     if seed is not None:
         g = torch.Generator(device=device).manual_seed(seed)
     S = model.params.max_seq_len
-    prompts = [list(tk.encode(q))[:S - 8] for q in questions]
+    if prompts is None:
+        prompts = [list(tk.encode(q))[:S - 8] for q in questions]
     B = len(prompts)
     lens = torch.tensor([len(p) for p in prompts], device=device)
     buf = torch.zeros(B, min(S, int(lens.max()) + max_new), dtype=torch.long, device=device)
@@ -231,7 +259,7 @@ def generate(model, tk: CTokenizer, questions: list[str], temperature=0.0, top_p
             toks = toks[:-1]
         text = tk.decode([0] + toks)
         outs.append({"q": questions[i], "text": text.lstrip("\n").strip(), "raw": text,
-                     "stopped": stopped, "tokens": toks, "prompt_len": int(lens[i])})
+                     "stopped": stopped, "tokens": toks, "prompt": prompts[i]})
     return outs
 
 

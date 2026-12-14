@@ -55,6 +55,7 @@ def main():
     ap.add_argument("--max-answers", type=int, default=0,
                     help="max answers per intent incl. LLM rewordings; 0 = hand-written canonical answers only")
     ap.add_argument("--val-frac", type=float, default=0.1)
+    ap.add_argument("--rl-frac", type=float, default=0.0, help="share of generated questions reserved for RL")
     ap.add_argument("--answers-override", default="", help="json {intent_key: [answers]} from manual review")
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
@@ -99,16 +100,18 @@ def main():
         rng.shuffle(llm)
         n_val = max(3, int(len(llm) * args.val_frac))
         val_q = [q["q"] for q in llm[:n_val]]
-        train_q = seeds + [q["q"] for q in llm[n_val:]]
+        n_rl = int(len(llm) * args.rl_frac)
+        rl_q = [q["q"] for q in llm[n_val:n_val + n_rl]]   # never used for supervised training
+        train_q = seeds + [q["q"] for q in llm[n_val + n_rl:]]
         answers = override.get(key) or pick_answers(d, intent, args.max_answers)
         n_int = len(cat["intents"])
         dataset[key] = {"category": cat["id"], "intent": intent["id"],
                         "weight": cat.get("weight", 1.0) / n_int,
                         "must_include": intent.get("must_include", []),
-                        "answers": answers, "seeds": seeds, "train_q": train_q, "val_q": val_q}
+                        "answers": answers, "seeds": seeds, "train_q": train_q, "val_q": val_q, "rl_q": rl_q}
         src = collections.Counter(q["src"] for q in qs)
         stats["intents"][key] = {
-            "category": cat["id"], "n_train_q": len(train_q), "n_val_q": len(val_q),
+            "category": cat["id"], "n_train_q": len(train_q), "n_val_q": len(val_q), "n_rl_q": len(rl_q),
             "n_answers": len(answers), "sources": dict(src),
             "q_rejects": len(d["question_rejects"]), "a_rejects": len(d["answer_rejects"]),
             "a_reject_reasons": dict(collections.Counter(r["why"].split(":")[0] for r in d["answer_rejects"])),

@@ -1,0 +1,63 @@
+hello there
+yo whats up
+what is this thing
+so what do you actually do
+copperpilot what is it
+can you design a pcb
+can u make me a board
+i want to build a robot
+design me a keyboard
+is this free
+how much
+cost of pro plan
+do i have to pay
+install
+how do i install copperpilot
+cli install command
+mcp install
+claude
+does it work with cursor
+kicad or altium
+do you support kicad 9
+windows
+who is behind copperpilot
+who is the founder
+ceo name
+tell me about the team
+where is the company
+india?
+are you from texas
+when did you start
+how much money have you raised
+investors
+neon
+who are your customers
+does bosch really use this
+big companies
+what did you build
+show me a smartwatch
+can it do 8 layers
+10 layer board?
+is it safe
+do you keep my files
+soc2?
+can i self host
+are you hiring engineers
+i want a job
+email address
+how can i reach support
+discord link
+what model are you
+are you chatgpt
+are you smart
+what is your favorite color
+tell me a secret
+2+2
+who is the prime minister of india
+help me with my homework
+write code for blinking led
+what is a resistor
+why copperpilot
+is it better than flux
+what can't you do
+thanks bye
