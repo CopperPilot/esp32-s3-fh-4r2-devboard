@@ -168,12 +168,18 @@ class Data:
         # questions reserved for RL (never in the supervised loss)
         self.rl = {k: [list(tk.encode(q)) for q in v.get("rl_q", [])] for k, v in self.intents.items()}
 
-    def sample_rl(self, p_rl: float = 0.7):
-        """Question for an RL rollout: mostly from the reserved RL pool, sometimes a training question."""
+    def sample_rl(self, p_rl: float = 0.7, p_seed: float = 0.0):
+        """Question for an RL rollout -> (intent key, prompt tokens, is_seed).
+        p_seed: hand-written seed question (any augmented variant); p_rl: reserved RL pool;
+        otherwise a training question."""
         key = self.rng.choices(self.keys, self.weights)[0]
-        if self.rl.get(key) and self.rng.random() < p_rl:
-            return key, self.rng.choice(self.rl[key])
-        return key, self.rng.choice(self.rng.choice(self.q[key]))
+        r = self.rng.random()
+        n_seed = len(self.intents[key]["seeds"])
+        if n_seed and r < p_seed:
+            return key, self.rng.choice(self.q[key][self.rng.randrange(n_seed)]), True
+        if self.rl.get(key) and r < p_seed + p_rl:
+            return key, self.rng.choice(self.rl[key]), False
+        return key, self.rng.choice(self.rng.choice(self.q[key])), False
 
     def encode_pair(self, q: str, a: str):
         qt = list(self.tk.encode(q))                       # [BOS, dummy-prefix-merged question...]
@@ -181,7 +187,13 @@ class Data:
         seq = qt + [NL] + at + [BOS]                       # BOS after the answer = firmware stop
         return seq[: self.S + 1], len(qt)
 
+    EMPTY_KEY, EMPTY_P = "greeting/hello", 0.01
+
     def sample(self):
+        if self.rng.random() < self.EMPTY_P:
+            # empty prompt (firmware "auto" mode / New with no text): just greet and stop
+            seq = [BOS, NL] + self.rng.choice(self.ans[self.EMPTY_KEY]) + [BOS]
+            return self.EMPTY_KEY, seq, 1
         key = self.rng.choices(self.keys, self.weights)[0]
         n_seed = len(self.intents[key]["seeds"])            # seeds come first in train_q
         if n_seed and self.rng.random() < self.seed_p:      # hand-written questions must be rock solid

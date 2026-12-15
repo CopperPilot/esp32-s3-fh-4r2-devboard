@@ -39,7 +39,9 @@ import torch.nn.functional as F
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "eval"))
 from common import Data, export_bin, generate, load_ckpt, weighted_loss  # noqa: E402
 from rubric import OUTCOMES, Judge, Rubric  # noqa: E402
-from tok import BOS, CTokenizer  # noqa: E402
+from tok import BOS, NL, CTokenizer  # noqa: E402
+
+FALLBACK_KEY = "unknown/unknown_product"
 
 
 def seq_logp(model, outs, device):
@@ -100,10 +102,17 @@ def main():
     ap.add_argument("--k", type=int, default=6, help="sampled replies per question")
     ap.add_argument("--temperature", type=float, default=1.0)
     ap.add_argument("--p-rl", type=float, default=0.7, help="share of rollouts on the reserved RL question pool")
+    ap.add_argument("--p-seed", type=float, default=0.0, help="share of rollouts on hand-written seed questions")
+    ap.add_argument("--seed-p", type=float, default=0.15, help="seed oversampling in the supervised anchor batch")
     ap.add_argument("--lr", type=float, default=1e-4)
     ap.add_argument("--sft", type=float, default=0.5, help="weight of the supervised anchor loss")
     ap.add_argument("--beta", type=float, default=0.5, help="DPO beta")
     ap.add_argument("--margin", type=float, default=0.05, help="min reward gap for a DPO pair")
+    ap.add_argument("--inject-fallback", action="store_true",
+                    help="add the honest fallback reply as an extra candidate in every group")
+    ap.add_argument("--fallback-mode", choices=["group", "awr"], default="awr",
+                    help="group: fallback is a normal group member (unstable); awr: clipped advantage-weighted term")
+    ap.add_argument("--fallback-weight", type=float, default=2.0)
     ap.add_argument("--judge", action="store_true", help="add the cached LLM judge (feel) to the reward")
     ap.add_argument("--judge-model", default="qwen3.5:4b")
     ap.add_argument("--judge-hosts", default="http://127.0.0.1:11434")
@@ -119,7 +128,7 @@ def main():
     for p in ref.parameters():
         p.requires_grad_(False)
     tk = CTokenizer(args.tok, cfg["vocab_size"])
-    data = Data(args.dataset, tk, cfg["max_seq_len"], seed=args.seed, tok_path=args.tok, seed_p=0.15)
+    data = Data(args.dataset, tk, cfg["max_seq_len"], seed=args.seed, tok_path=args.tok, seed_p=args.seed_p)
     judge = None
     if args.judge:
         import yaml
@@ -133,6 +142,7 @@ def main():
     val_items = [(k, q) for k, v in data.intents.items() for q in v["val_q"]]
     rng.shuffle(val_items)
     val_items = val_items[:800]
+    seed_items = [(k, q) for k, v in data.intents.items() for q in v["seeds"]]
     golden_items = []
     if args.golden:
         import yaml
@@ -153,10 +163,12 @@ def main():
                     rec[name + "_greedy"] = rubric_eval(model, tk, rubric, items, args.device, 0.0)[0]
                     rec[name + "_t1"] = rubric_eval(model, tk, rubric, items, args.device, 1.0, seed=7,
                                                     n_samples=3)[0]
+            rec["seed_t1"] = rubric_eval(model, tk, rubric, seed_items, args.device, 1.0, seed=3, n_samples=4)[0]
             print(json.dumps(rec), flush=True)
             log.write(json.dumps(rec) + "\n")
             log.flush()
-            score = rec["val_t1"]["total"] + rec.get("golden_t1", {}).get("total", 0)
+            # hand-written questions must be rock solid: seed reliability dominates checkpoint selection
+            score = rec["val_t1"]["total"] + rec.get("golden_t1", {}).get("total", 0) + 10 * rec["seed_t1"]["correct"]
             ck = {"model": model.state_dict(), "cfg": cfg, "iter": it, "metrics": rec}
             torch.save(ck, os.path.join(args.out, "last.pt"))
             if score > best:
@@ -168,32 +180,62 @@ def main():
             break
 
         # ---- 1. sample
-        rows = [data.sample_rl(args.p_rl) for _ in range(args.questions)]
-        prompts = [p[: cfg["max_seq_len"] - 8] for _, p in rows]
+        rows = [data.sample_rl(args.p_rl, args.p_seed) for _ in range(args.questions)]
+        prompts = [p[: cfg["max_seq_len"] - 8] for _, p, _ in rows]
+        is_seed = torch.tensor([sd for _, _, sd in rows], device=args.device)
         questions = [tk.decode(p) for p in prompts]
         rep_q = [q for q in questions for _ in range(args.k)]
-        rep_key = [k for k, _ in rows for _ in range(args.k)]
+        rep_key = [k for k, _, _ in rows for _ in range(args.k)]
         rep_p = [p for p in prompts for _ in range(args.k)]
         outs = generate(model, tk, rep_q, temperature=args.temperature, device=args.device, seed=it,
                         prompts=rep_p)
+        K = args.k
+        if args.inject_fallback:
+            # guided exploration: the honest "I'm not sure" reply is almost never sampled by the
+            # supervised model, so add it to every group as one more candidate reply
+            fb_ans = data.ans[FALLBACK_KEY]
+            merged, mq, mk = [], [], []
+            for qi in range(args.questions):
+                merged += outs[qi * K:(qi + 1) * K]
+                j = rng.randrange(len(fb_ans))
+                merged.append({"q": questions[qi], "text": data.intents[FALLBACK_KEY]["answers"][j], "stopped": True,
+                               "tokens": [NL] + fb_ans[j], "prompt": prompts[qi]})
+                mq += [questions[qi]] * (K + 1)
+                mk += [rows[qi][0]] * (K + 1)
+            outs, rep_q, rep_key, K = merged, mq, mk, K + 1
         # ---- 2. score
         scs = rubric.score_many([(k, q, o["text"], o["stopped"]) for k, q, o in zip(rep_key, rep_q, outs)])
         R = torch.tensor([sc["total"] for sc in scs], device=args.device)
-        Rg = R.view(args.questions, args.k)
+        Rg = R.view(args.questions, K)
         # ---- 3. update
         model.train()
         if args.algo == "grpo":
-            adv = (Rg - Rg.mean(1, keepdim=True)).view(-1)
-            adv = adv / (adv.std() + 1e-6)
             lp, n_tok = seq_logp(model, outs, args.device)
-            loss_rl = -(adv * lp / n_tok).mean()
-            n_pairs = int((adv.abs() > 1e-6).sum())
+            lpn = (lp / n_tok).view(args.questions, K)
+            if args.inject_fallback and args.fallback_mode == "awr":
+                # on-policy policy gradient over the sampled replies only ...
+                Rs = Rg[:, :-1]
+                adv = Rs - Rs.mean(1, keepdim=True)
+                adv = adv / (adv.std() + 1e-6)
+                loss_rl = -(adv * lpn[:, :-1]).mean()
+                # ... plus the injected fallback as a clipped advantage-weighted term: it is only
+                # reinforced where it beats what the model actually said, never pushed down
+                # (a negative advantage on a reply the model never samples is unbounded)
+                w = (Rg[:, -1] - Rs.mean(1)).clamp(min=0)
+                w = w * (~is_seed)                         # never teach "not sure" on hand-written questions
+                loss_rl = loss_rl - args.fallback_weight * (w * lpn[:, -1]).mean()
+                n_pairs = int((w > 0).sum())
+            else:
+                adv = (Rg - Rg.mean(1, keepdim=True)).view(-1)
+                adv = adv / (adv.std() + 1e-6)
+                loss_rl = -(adv * lpn.view(-1)).mean()
+                n_pairs = int((adv.abs() > 1e-6).sum())
         else:
             wi, li = Rg.argmax(1), Rg.argmin(1)
             ar = torch.arange(args.questions, device=args.device)
             keep = (Rg[ar, wi] - Rg[ar, li]) > args.margin
-            idx_w = (ar * args.k + wi)[keep].tolist()
-            idx_l = (ar * args.k + li)[keep].tolist()
+            idx_w = (ar * K + wi)[keep].tolist()
+            idx_l = (ar * K + li)[keep].tolist()
             n_pairs = len(idx_w)
             if n_pairs:
                 sel = [outs[i] for i in idx_w] + [outs[i] for i in idx_l]

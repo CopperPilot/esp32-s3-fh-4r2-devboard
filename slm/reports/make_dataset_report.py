@@ -13,18 +13,22 @@ for v in stats["intents"].values():
     for s, c in v["sources"].items(): src[s] += c
 b = [tiles([("categories", T["categories"]), ("intents", T["intents"]), ("train questions", f"{T['train_q']:,}"),
             ("held-out val questions", f"{T['val_q']:,}"), ("hand-written answers", T["answers"]),
+            ("reserved for RL", f"{sum(v.get('n_rl_q', 0) for v in stats['intents'].values()):,}"),
             ("questions <= 5 words", f"{100*sum(w<=5 for w in qw)/len(qw):.0f}%")])]
 b.append("<h2>How the dataset is built</h2><ul>"
  "<li><b>facts.yaml</b> is the verified knowledge base (site, public repos, press, founder input). "
  "<b>categories.yaml</b> maps 20 categories to 90 intents; each intent has seed questions and two hand-written answers.</li>"
- f"<li><b>Questions</b> are expanded by <code>{esc(meta['model'])}</code> sub-agents (6 ollama servers, 3 per GPU) in six styles: "
- "terse, lazy chat-speak, typos, natural, persona and indirect. Seeds are always kept.</li>"
+ f"<li><b>Questions</b> are expanded by <code>{esc(meta['model'])}</code> sub-agents (6 ollama servers, 3 per GPU) in nine styles: "
+ "terse, lazy chat-speak, typos, natural, persona, indirect, keyword, yes/no and spoken. Seeds are always kept.</li>"
  "<li><b>Answers</b> are hand-written only. The pilot showed the 4b model garbles facts when rewording answers "
  "(e.g. \"I raised $390K\", \"Everything we build is open source\"), so its rewordings are not used.</li>"
  "<li>A question that appears under two intents is ambiguous: the hand-written seed wins, otherwise it is dropped "
  f"({T['conflicts_dropped']} dropped).</li>"
  "<li>10% of the generated questions of every intent are held out as <b>val</b> (unseen phrasings). "
- "A separate hand-written <b>golden</b> set is never shown to the generator.</li>"
+ "A separate hand-written <b>golden</b> set is never shown to the generator. 12% of generated questions are reserved for RL rollouts "
+ "and never used in the supervised loss.</li>"
+ "<li><b>v1 to v2:</b> the first dataset had 11.4K questions. Round-1 training showed question coverage was the limit, so a top-up "
+ "run tripled it and added three styles (keyword + modifier, yes/no, spoken).</li>"
  "<li>Training samples intents by <b>category weight / intents in category</b>, so balance does not depend on raw question counts.</li></ul>")
 names = list(cats)
 b.append("<h2>Balance by category</h2>")
@@ -55,6 +59,7 @@ for k in rng.sample(list(data), 12):
     b.append(f"<h3>{esc(k)}</h3><p>{esc(' | '.join(rng.sample(v['train_q'], min(14, len(v['train_q'])))))}</p>" +
              "".join(chat("(answer)", a) for a in v["answers"]))
 b.append(f"<h2>Generation run</h2>" + table(["item", "value"], [["generator", meta["model"]], ["LLM calls", meta["stats"]["calls"]],
-  ["output tokens", f"{meta['stats']['tokens']:,}"], ["errors", meta["stats"]["errors"]]]))
-open(out, "w").write(page("CopperPilot SLM: dataset report", "Dataset v1: categories, balance and samples", "".join(b)))
+  ["output tokens", f"{meta['stats']['tokens']:,}"], ["errors", meta["stats"]["errors"]]]) +
+  "<p>Numbers are for the v2 top-up run. The v1 run was 726 calls, 108,851 tokens in 12.7 minutes (143 tokens/s across 6 servers).</p>")
+open(out, "w").write(page("CopperPilot SLM: dataset report", "Dataset v2: categories, balance and samples", "".join(b)))
 print("wrote", out)

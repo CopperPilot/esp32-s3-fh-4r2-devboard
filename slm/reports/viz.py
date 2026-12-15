@@ -130,7 +130,7 @@ def line(title, caption, series: dict, xlabel="", ylabel="", ymin=None, ymax=Non
     y1 = max(ys) if ymax is None else ymax
     if y1 == y0:
         y1 = y0 + 1
-    L, R, T, B = 48, 120 if len(names) <= 4 else 20, 10, 34
+    L, R, T, B = 48, 230 if len(names) <= 4 else 20, 10, 34
     pw, ph = width - L - R, height - T - B
     X = lambda x: L + pw * (x - x0) / max(1e-9, x1 - x0)
     Y = lambda y: T + ph * (1 - (y - y0) / (y1 - y0))
@@ -146,6 +146,7 @@ def line(title, caption, series: dict, xlabel="", ylabel="", ymin=None, ymax=Non
     ends = []
     for j, n in enumerate(names):
         pts = sorted(series[n])
+        pts = [(x, min(max(y, y0), y1)) for x, y in pts]      # keep marks inside the plot area
         d = " ".join(f"{'M' if i == 0 else 'L'}{X(x):.1f},{Y(y):.1f}" for i, (x, y) in enumerate(pts))
         parts.append(f"<path d='{d}' fill='none' stroke='var(--s{j + 1})' stroke-width='2' stroke-linejoin='round'/>")
         for x, y in pts:
