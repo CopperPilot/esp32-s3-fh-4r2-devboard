@@ -69,10 +69,9 @@ def rubric_eval(model, tk, rubric, items, device, temperature, seed=0, n_samples
         for k in range(0, len(items), 512):
             chunk = items[k:k + 512]
             outs = generate(model, tk, [q for _, q in chunk], temperature=temperature, device=device, seed=seed + s)
-            if use_judge and rubric.judge is not None:
-                rubric.judge.feel_many([(key, q, o["text"]) for (key, q), o in zip(chunk, outs)])
-            for (key, q), o in zip(chunk, outs):
-                sc = rubric.score(key, q, o["text"], o["stopped"], use_judge=use_judge)
+            scs = rubric.score_many([(key, q, o["text"], o["stopped"]) for (key, q), o in zip(chunk, outs)],
+                                    use_judge=use_judge)
+            for (key, q), o, sc in zip(chunk, outs, scs):
                 rows.append({"intent_key": key, "q": q, "a": o["text"], **sc})
     n = len(rows)
     agg = {c: sum(r[c] for r in rows) / n for c in rows[0] if c not in ("intent_key", "q", "a", "outcome")}
@@ -120,7 +119,7 @@ def main():
     for p in ref.parameters():
         p.requires_grad_(False)
     tk = CTokenizer(args.tok, cfg["vocab_size"])
-    data = Data(args.dataset, tk, cfg["max_seq_len"], seed=args.seed, tok_path=args.tok)
+    data = Data(args.dataset, tk, cfg["max_seq_len"], seed=args.seed, tok_path=args.tok, seed_p=0.15)
     judge = None
     if args.judge:
         import yaml
@@ -150,6 +149,7 @@ def main():
                    "judge_calls": judge.calls if judge else 0}
             for name, items in [("val", val_items), ("golden", golden_items)]:
                 if items:
+                    # evaluation always uses the automatic rubric, so runs with and without a judge compare
                     rec[name + "_greedy"] = rubric_eval(model, tk, rubric, items, args.device, 0.0)[0]
                     rec[name + "_t1"] = rubric_eval(model, tk, rubric, items, args.device, 1.0, seed=7,
                                                     n_samples=3)[0]
@@ -177,10 +177,8 @@ def main():
         outs = generate(model, tk, rep_q, temperature=args.temperature, device=args.device, seed=it,
                         prompts=rep_p)
         # ---- 2. score
-        if judge:
-            judge.feel_many([(k, q, o["text"]) for k, q, o in zip(rep_key, rep_q, outs)])
-        R = torch.tensor([rubric.score(k, q, o["text"], o["stopped"])["total"]
-                          for k, q, o in zip(rep_key, rep_q, outs)], device=args.device)
+        scs = rubric.score_many([(k, q, o["text"], o["stopped"]) for k, q, o in zip(rep_key, rep_q, outs)])
+        R = torch.tensor([sc["total"] for sc in scs], device=args.device)
         Rg = R.view(args.questions, args.k)
         # ---- 3. update
         model.train()
@@ -214,7 +212,7 @@ def main():
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         opt.step()
         m = 0.95 if stats else 0.0
-        cur = {"reward": R.mean().item(), "loss_rl": float(loss_rl), "loss_sft": loss_sft.item(),
+        cur = {"reward": R.mean().item(), "loss_rl": float(loss_rl.detach()), "loss_sft": loss_sft.item(),
                "pairs": n_pairs, "reward_min_q": Rg.min(1).values.mean().item()}
         stats = {k: m * stats.get(k, v) + (1 - m) * v for k, v in cur.items()}
 

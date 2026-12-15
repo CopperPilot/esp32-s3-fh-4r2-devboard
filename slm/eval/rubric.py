@@ -57,8 +57,14 @@ def _grams(s: str, n=3) -> list[str]:
 
 
 class Rubric:
-    def __init__(self, intents: dict, judge: "Judge | None" = None):
+    def __init__(self, intents: dict, judge: "Judge | None" = None, equivalents: "dict | str | None" = "default"):
         self.intents = intents
+        if equivalents == "default":
+            equivalents = os.path.join(os.path.dirname(os.path.abspath(__file__)), "equivalents.yaml")
+        if isinstance(equivalents, str):
+            import yaml
+            equivalents = yaml.safe_load(open(equivalents))
+        self.also_ok = equivalents or {}
         self.judge = judge
         self.ref_grams = {k: set(g for a in v["answers"] for g in _grams(a)) for k, v in intents.items()}
         self.ref_words = {k: set(w for a in v["answers"] for w in _norm(a).split()) for k, v in intents.items()}
@@ -68,6 +74,17 @@ class Rubric:
                 self.gram_owner.setdefault(g, set()).add(k)
 
     def auto(self, key: str, text: str, stopped: bool) -> dict:
+        """Score against the asked intent; if an acceptable sibling intent explains the reply better, use that."""
+        best = self._auto(key, key, text, stopped)
+        for alt in self.also_ok.get(key, []):
+            if best["outcome"] == "correct":
+                break
+            cand = self._auto(alt, alt, text, stopped)
+            if cand["outcome"] == "correct":
+                best = cand
+        return best
+
+    def _auto(self, key: str, _asked: str, text: str, stopped: bool) -> dict:
         it = self.intents[key]
         t = _norm(text)
         words = t.split()
@@ -110,21 +127,36 @@ class Rubric:
         return {"stop": float(stopped), "intent": intent, "facts": facts, "grounded": grounded, "form": form,
                 "outcome": outcome}
 
-    def score(self, key: str, question: str, text: str, stopped: bool, use_judge: bool = True) -> dict:
-        s = self.auto(key, text, stopped)
+    def _total(self, s: dict, with_feel: bool) -> float:
         weights = dict(W)
-        if self.judge is not None and use_judge:
-            s["feel"] = self.judge.feel(key, question, text)
-        else:
+        if not with_feel:
             weights.pop("feel")
         z = sum(weights.values())
         if s["outcome"] == "fallback":
-            s["total"] = FALLBACK_CREDIT
-        elif s["outcome"] == "deflect":
-            s["total"] = DEFLECT_CREDIT
-        else:
-            s["total"] = s["stop"] * sum(weights[c] * s[c] for c in weights) / z
-        return s
+            return FALLBACK_CREDIT
+        if s["outcome"] == "deflect":
+            return DEFLECT_CREDIT
+        return s["stop"] * sum(weights[c] * s[c] for c in weights) / z
+
+    def score_many(self, items, use_judge: bool = True) -> list[dict]:
+        """items: (key, question, reply text, stopped). The judge is only asked about replies the
+        automatic checks did not already fail (wrong-topic / never-ending replies get feel = 0),
+        which keeps the number of distinct judged replies small and the cache effective."""
+        out = [self.auto(k, t, st) for k, q, t, st in items]
+        judged = self.judge is not None and use_judge
+        if judged:
+            need = [i for i, s in enumerate(out) if s["outcome"] not in ("wrong", "nostop")]
+            feels = self.judge.feel_many([(items[i][0], items[i][1], items[i][2]) for i in need])
+            for s in out:
+                s["feel"] = 0.0
+            for i, f in zip(need, feels):
+                out[i]["feel"] = f
+        for s in out:
+            s["total"] = self._total(s, judged)
+        return out
+
+    def score(self, key: str, question: str, text: str, stopped: bool, use_judge: bool = True) -> dict:
+        return self.score_many([(key, question, text, stopped)], use_judge)[0]
 
 
 OUTCOMES = ["correct", "fallback", "deflect", "wrong", "garbled", "nostop"]

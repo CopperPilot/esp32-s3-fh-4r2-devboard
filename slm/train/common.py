@@ -143,7 +143,8 @@ class Data:
     (in parallel, with the firmware-equivalent encoder), so batches are cheap."""
 
     def __init__(self, dataset_path: str, tk: CTokenizer, max_seq_len: int, seed=0, n_aug=10,
-                 tok_path: str = "", aug: bool = True):
+                 tok_path: str = "", aug: bool = True, seed_p: float = 0.0):
+        self.seed_p = seed_p
         import multiprocessing as mp
         self.intents = json.load(open(dataset_path))["intents"]
         self.keys = list(self.intents)
@@ -182,7 +183,11 @@ class Data:
 
     def sample(self):
         key = self.rng.choices(self.keys, self.weights)[0]
-        qt = self.rng.choice(self.rng.choice(self.q[key]))
+        n_seed = len(self.intents[key]["seeds"])            # seeds come first in train_q
+        if n_seed and self.rng.random() < self.seed_p:      # hand-written questions must be rock solid
+            qt = self.rng.choice(self.q[key][self.rng.randrange(n_seed)])
+        else:
+            qt = self.rng.choice(self.rng.choice(self.q[key]))
         seq = qt + [NL] + self.rng.choice(self.ans[key]) + [BOS]
         return key, seq[: self.S + 1], len(qt)
 
@@ -210,6 +215,17 @@ def weighted_loss(model, X, Y, W):
 
 
 # ------------------------------------------------------------------ generation
+def last_logits(model, x, idx):
+    """Logits at one position per row (row i -> position idx[i]) without materialising
+    the full [B, T, vocab] tensor."""
+    h = model.dropout(model.tok_embeddings(x))
+    fc, fs = model.freqs_cos[: x.shape[1]], model.freqs_sin[: x.shape[1]]
+    for layer in model.layers:
+        h = layer(h, fc, fs)
+    h = model.norm(h)[torch.arange(x.shape[0], device=x.device), idx]
+    return model.output(h)
+
+
 @torch.no_grad()
 def generate(model, tk: CTokenizer, questions: list[str], temperature=0.0, top_p=0.9,
              max_new=120, device="cpu", seed=None, prompts=None):
@@ -233,8 +249,7 @@ def generate(model, tk: CTokenizer, questions: list[str], temperature=0.0, top_p
         T = int(cur.max())
         if T >= buf.shape[1]:
             break
-        x = buf[:, :T].contiguous()
-        logits = model(x, x)[torch.arange(B, device=device), cur - 1]
+        logits = last_logits(model, buf[:, :T], cur - 1)
         if temperature == 0:
             nxt = logits.argmax(-1)
         else:

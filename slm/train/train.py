@@ -49,6 +49,7 @@ def main():
     ap.add_argument("--warmup", type=int, default=500)
     ap.add_argument("--q-loss", type=float, default=0.0, help="weight of LM loss on question tokens")
     ap.add_argument("--no-aug", action="store_true")
+    ap.add_argument("--seed-p", type=float, default=0.0, help="probability of sampling a hand-written seed question")
     ap.add_argument("--no-compile", action="store_true")
     ap.add_argument("--eval-every", type=int, default=2000)
     ap.add_argument("--eval-n", type=int, default=1500)
@@ -63,7 +64,8 @@ def main():
     cfg = {k: getattr(args, k) for k in ["dim", "n_layers", "n_heads", "n_kv_heads", "hidden_dim",
                                          "vocab_size", "max_seq_len", "dropout"]}
     tk = CTokenizer(args.tok, args.vocab_size)
-    data = Data(args.dataset, tk, args.max_seq_len, seed=args.seed, tok_path=args.tok, aug=not args.no_aug)
+    data = Data(args.dataset, tk, args.max_seq_len, seed=args.seed, tok_path=args.tok, aug=not args.no_aug,
+                seed_p=args.seed_p)
     model = build_model(cfg).to(args.device)
     if args.init:
         model.load_state_dict(torch.load(args.init, map_location=args.device)["model"])
